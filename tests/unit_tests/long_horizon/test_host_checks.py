@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
+import shlex
 import time
 from types import SimpleNamespace
 
@@ -67,7 +69,48 @@ async def test_leader_shell_runs_checks_with_explicit_cwd(tmp_path):
     verification = await run_checks([CheckSpec(name="c", command="pytest -q")], cwd=tmp_path, candidate="p1",
                                     candidate_tree="t", deadline_unix=None, leader=leader)
     assert verification.status == "passed"
-    assert shell.calls[0][0] == "pytest -q" and shell.calls[0][1] == str(tmp_path)
+    assert shell.calls[0][0] == shlex.join(["exec", "/bin/bash", "-c", "pytest -q"])
+    assert shell.calls[0][1] == str(tmp_path) and shell.calls[0][3] == "auto"
+
+
+class _LoginPathShell:
+    """Mimic openjiuwen: "bash" is a login shell whose /etc/profile resets PATH."""
+
+    async def execute_cmd(self, command, *, cwd=None, timeout=None, environment=None, shell_type="auto"):
+        env = dict(os.environ)
+        if environment:
+            env.update(environment)
+        if shell_type == "bash":
+            env["PATH"] = "/usr/bin:/bin"
+            process = await asyncio.create_subprocess_exec(
+                "/bin/bash", "-lc", command, cwd=cwd, env=env,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        else:
+            process = await asyncio.create_subprocess_shell(
+                command, cwd=cwd, env=env,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, stderr = await process.communicate()
+        data = SimpleNamespace(exit_code=process.returncode, stdout=stdout.decode(),
+                               stderr=stderr.decode(), timed_out=False)
+        return SimpleNamespace(code=0, message="", data=data)
+
+
+@pytest.mark.asyncio
+async def test_leader_check_keeps_the_toolchain_path(tmp_path):
+    toolchain = tmp_path / "toolchain"
+    toolchain.mkdir()
+    cargo = toolchain / "cargo"
+    cargo.write_text("#!/bin/sh\necho cargo 1.89.0\n", encoding="utf-8")
+    cargo.chmod(0o755)
+    shell = _LoginPathShell()
+    leader = SimpleNamespace(sys_operation=SimpleNamespace(mode="local", shell=lambda: shell))
+    verification = await run_checks(
+        [CheckSpec(name="tool", command="cargo --version")], cwd=tmp_path, candidate="p1",
+        candidate_tree="t", deadline_unix=None, leader=leader,
+        environment={"PATH": str(toolchain) + os.pathsep + "/usr/bin:/bin"},
+    )
+    assert verification.status == "passed"
+    assert "cargo 1.89.0" in verification.results[0].stdout_tail
 
 
 @pytest.mark.asyncio

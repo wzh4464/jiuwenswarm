@@ -693,7 +693,7 @@ long_horizon:
   process_evidence_enabled: false    # 将过程约束单独交由宿主取证和 Reviewer 判断
   partial_review_feedback: true     # 严格复审不完整时允许按已复审检查补写草稿，仍不进入 P1 或验收
   protect_acceptance_reserve: false  # 在软截止前为新一轮验收预留时间
-  require_complete_public_review: true # 公开检查未覆盖全部验收标准时不进入 P1、交付 P0（LH 规则）；false 用已复审的部分继续
+  require_complete_public_review: false # GWS --lh 评测配置（gws-lh-eval）：公开检查复审不完整时用已复审的部分继续；上游默认 true
   memgraph: {}                        # 可选记忆召回：command（字符串或参数列表）与 receipt（语料收据文件路径）；留空即关闭
 
 # ============================================================

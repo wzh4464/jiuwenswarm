@@ -20,6 +20,7 @@ import hashlib
 import json
 import logging
 import os
+import shlex
 import signal
 import time
 from dataclasses import asdict, dataclass, field
@@ -184,9 +185,15 @@ def _shell_of(sys_operation: Any) -> Any:
 
 async def _run_with_shell(shell: Any, command: str, cwd: Path, timeout: float,
                           environment: dict[str, str] | None) -> tuple[int | None, str, str, bool]:
+    shell_type = "auto"
+    if os.name != "nt":
+        # A login bash re-reads /etc/profile, which resets PATH and hides the
+        # container image's toolchains (cargo, rustc, ...) from checks. Keep
+        # the leader's environment by running the check in a non-login bash.
+        command = shlex.join(["exec", "/bin/bash", "-c", command])
     result = await shell.execute_cmd(
         command, cwd=str(cwd), timeout=max(1, int(timeout)), environment=environment,
-        shell_type="bash" if os.name != "nt" else "auto",
+        shell_type=shell_type,
     )
     data = getattr(result, "data", None)
     code = getattr(result, "code", 0)
